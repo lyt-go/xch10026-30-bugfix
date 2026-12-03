@@ -107,3 +107,39 @@ export async function fetchQualityAudit(): Promise<any> {
   if (!response.ok) throw new Error('质量审计失败')
   return await response.json()
 }
+
+// ---- 归档备份与远端恢复 ----
+
+export async function fetchArchiveDetail(entryId: number): Promise<any> {
+  const response = await request(`/api/archives/${entryId}`)
+  if (!response.ok) throw new Error('归档详情读取失败')
+  return await response.json()
+}
+
+export async function fetchReceipt(receiptNo: string): Promise<any> {
+  const response = await request(`/api/receipts/${receiptNo}`)
+  if (!response.ok) throw new Error('备份回执读取失败')
+  return await response.json()
+}
+
+export async function fetchReportDetail(reportId: number, restoreNo?: string): Promise<any> {
+  const query = restoreNo ? `?restore_no=${encodeURIComponent(restoreNo)}` : ''
+  const response = await request(`/api/reports/${reportId}/detail${query}`)
+  if (!response.ok) throw new Error('报告详情读取失败')
+  return await response.json()
+}
+
+export async function submitRestore(values: Record<string, string>): Promise<ActionResult> {
+  const response = await request('/api/restores', {
+    method: 'POST',
+    body: JSON.stringify({ values }),
+  })
+  return await response.json()
+}
+
+export async function resumeRestore(restoreNo: string): Promise<ActionResult> {
+  const response = await request(`/api/restores/${encodeURIComponent(restoreNo)}/resume`, {
+    method: 'POST',
+  })
+  return await response.json()
+}

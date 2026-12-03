@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.store import store
+from app.store import INTERNAL_MODULES, store
 
 
 # ---------------------------------------------------------------------------
@@ -132,6 +132,12 @@ EQUIPMENT_MODULES: dict[str, list[str]] = {
     "drilling_log": ["equipment_calib"],
 }
 
+# 接件类登记：父报告可暂缺，后续动作负责核对真实凭据。
+DEFERRED_PARENT_REFS: set[tuple[str, str]] = {
+    ("data_archive", "survey_report"),
+    ("quality_check", "survey_report"),
+}
+
 
 class BaseModuleService:
     MODULE = ""
@@ -202,7 +208,12 @@ class BaseModuleService:
         entry["pending"] = True
         entry["abnormal"] = False
         rows.append(entry)
+        self._after_create(entry)
         return entry, []
+
+    def _after_create(self, entry: dict[str, Any]) -> None:
+        """登记完成后的领域补充（子类覆盖）；在写事务内执行。"""
+        return None
 
     def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
@@ -212,7 +223,7 @@ class BaseModuleService:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
-        target = self.ACTION_RULES.get(action)
+        target = self.action_target(entry, action)
         if target is None:
             return None, f"动作「{action}」不属于{self.MODULE}可执行范围"
 
@@ -232,6 +243,10 @@ class BaseModuleService:
             ):
                 return None, hold["message"]
 
+        message = self._apply_action(entry, action, target)
+        if message is not None:
+            return None, message
+
         entry["status"] = target
         entry["pending"] = target not in ("已确认", self.STATUS_ORDER[-1])
         entry["abnormal"] = action in self.NEGATIVE_ACTIONS
@@ -241,10 +256,24 @@ class BaseModuleService:
 
         return entry, f"{self.ENTITY}已{action}"
 
+    def action_target(self, entry: dict[str, Any], action: str) -> str | None:
+        """把动作名解析为目标状态；子类可按记录当前状态收窄规则。"""
+        return self.ACTION_RULES.get(action)
+
+    def _apply_action(
+        self, entry: dict[str, Any], action: str, target: str
+    ) -> str | None:
+        """在写状态之前执行领域动作（生成回执等）；返回错误信息表示动作未受理。"""
+        return None
+
     # ------------ 跨模块引用验证 ------------
 
     def _validate_parent_reference(self, values: dict[str, Any]) -> str | None:
-        """验证新记录的父模块引用是否存在且未异常。"""
+        """验证新记录的父模块引用是否存在且未异常。
+
+        归档与质量审查是对报告的“接件登记”：报告尚未入库时仍可先接件，
+        缺失由确认归档 / 签署意见时的真实凭据核对来判定。
+        """
         ref = CROSS_REF_MAP.get(self.MODULE)
         if not ref or not ref.get("parent"):
             return None
@@ -260,6 +289,8 @@ class BaseModuleService:
             if str(r.get(parent_field, "")) == str(parent_value)
         ]
         if not matched:
+            if (self.MODULE, parent_module) in DEFERRED_PARENT_REFS:
+                return None
             return f"cross_ref_parent_not_found_{parent_label}_{parent_value}"
         # 父模块若异常，禁止新增
         if any(r.get("abnormal") for r in matched):
@@ -411,7 +442,7 @@ class BaseModuleService:
         # 统计关联钻孔和地层
         related_modules: dict[str, int] = {}
         for mod_key in store.module_names():
-            if mod_key == self.MODULE:
+            if mod_key == self.MODULE or mod_key in INTERNAL_MODULES:
                 continue
             mod_rows = store.rows(mod_key)
             if mod_rows:

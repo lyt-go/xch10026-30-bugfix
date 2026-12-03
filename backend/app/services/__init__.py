@@ -20,6 +20,7 @@ from app.services.survey_report import SurveyReportService
 from app.services.quality_check import QualityCheckService
 from app.services.equipment_calib import EquipmentCalibService
 from app.services.data_archive import DataArchiveService
+from app.services.ledger import BackupReceiptService, RestoreRequestService
 
 SERVICES: dict[str, BaseModuleService] = {
     "project_register": ProjectRegisterService(),
@@ -40,6 +41,9 @@ SERVICES: dict[str, BaseModuleService] = {
     "quality_check": QualityCheckService(),
     "equipment_calib": EquipmentCalibService(),
     "data_archive": DataArchiveService(),
+    # 内部台账只读视图（不进入运营概览）。
+    "backup_receipt": BackupReceiptService(),
+    "restore_request": RestoreRequestService(),
 }
 
 
